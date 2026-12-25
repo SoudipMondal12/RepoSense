@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RepoSense</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/15.0.7/marked.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.4/purify.min.js"></script>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+</head>
+<body>
+<header>
+  <span class="brand">RepoSense</span>
+  <form id="load">
+    <h1>Paste a GitHub link. See how the code fits together.</h1>
+    <div class="field">
+      <input id="url" type="url" required placeholder="https://github.com/owner/repository" aria-label="GitHub repository link">
+      <button>Analyze</button>
+    </div>
+    <p id="notice" role="status">Works with public repositories. No API key needed.</p>
+  </form>
+</header>
+
+<main id="work" hidden>
+  <section class="title">
+    <h2><a id="name" target="_blank" rel="noopener"></a></h2>
+    <p id="desc"></p>
+    <dl id="facts"></dl>
+  </section>
+
+  <nav>
+    <button data-tab="overview" aria-selected="true">Overview</button>
+    <button data-tab="files">File graph</button>
+    <button data-tab="code">Code graph</button>
+    <button data-tab="chat">Chat</button>
+    <span id="index"></span>
+  </nav>
+
+  <section id="overview" class="tab">
+    <div class="measure">
+      <div id="languages"></div>
+      <ul id="legend"></ul>
+    </div>
+    <div class="columns">
+      <article><h3>What it does</h3><div id="summary" class="md"></div><small></small></article>
+      <article><h3>How it is built</h3><div id="architecture" class="md"></div><small></small></article>
+      <article><h3>How to run it</h3><div id="start" class="md"></div><small></small></article>
+      <article><h3>Most imported files</h3><ol id="central"></ol></article>
+    </div>
+  </section>
+
+  <section id="files" class="tab" hidden>
+    <p class="hint">An arrow points from a file to the file it imports. Select a file for details.</p>
+    <div class="split"><div id="filenet" class="net"></div><aside id="fileinfo">Select a file.</aside></div>
+  </section>
+
+  <section id="code" class="tab" hidden>
+    <p class="hint">
+      <label>Show <select id="scope"></select></label>
+      <span class="key"><i></i> calls</span><span class="key dashed"><i></i> inherits</span><span class="key faint"><i></i> contains</span>
+    </p>
+    <div class="split"><div id="codenet" class="net"></div><aside id="codeinfo">Select a function or class.</aside></div>
+  </section>
+
+  <section id="chat" class="tab" hidden>
+    <label class="pick">Model <select id="model"></select></label>
+    <div id="log" aria-live="polite"></div>
+    <div id="ideas">
+      <button>Where does the program start?</button>
+      <button>Explain the main flow</button>
+      <button>Find likely bugs</button>
+    </div>
+    <form id="ask">
+      <textarea id="question" rows="2" maxlength="2000" required placeholder="Ask about this code" aria-label="Question"></textarea>
+      <button>Ask</button>
+    </form>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+const colors = ["#2448e0", "#d9480f", "#0b7a75", "#7b2cbf", "#b08900", "#c2255c", "#3b6d11", "#5c677d"];
+let repo, history = [], nets = {}, run = 0;
+
+const markdown = (box, text) => {
+  text = text.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
+  if (window.marked && window.DOMPurify)
+    box.innerHTML = DOMPurify.sanitize(marked.parse(text), { FORBID_TAGS: ["img", "style", "form"] });
+  else box.textContent = text;
+};
+
+// Messages to and from app.py (Streamlit's component protocol). One request at a time.
+const send = (type, data) => parent.postMessage({ isStreamlitMessage: true, type, ...data }, "*");
+let waiting = null, queue = Promise.resolve(), count = 0;
+addEventListener("message", e => {
+  if (e.data.type !== "streamlit:render") return;
+  const reply = e.data.args.reply;
+  if (!waiting || !reply || reply.id !== waiting.id) return;
+  reply.error ? waiting.reject(new Error(reply.error)) : waiting.resolve(reply.data);
+  waiting = null;
+});
+function call(action, data = {}) {
+  const job = queue.then(() => new Promise((resolve, reject) => {
+    const id = Date.now() + "-" + (++count);
+    waiting = { id, resolve, reject };
+    send("streamlit:setComponentValue", { value: { id, action, ...data }, dataType: "json" });
+  }));
+  queue = job.catch(() => {});
+  return job;
+}
+send("streamlit:componentReady", { apiVersion: 1 });
+new ResizeObserver(() => send("streamlit:setFrameHeight", { height: document.body.offsetHeight + 30 })).observe(document.body);
+
+$("load").onsubmit = async e => {
+  e.preventDefault();
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  $("notice").textContent = "Downloading and reading the repository…";
+  $("notice").className = "";
+  try {
+    repo = await call("analyze", { url: $("url").value });
+    run++;
+    $("notice").textContent = "Loaded " + repo.meta.name + ".";
+    show();
+  } catch (err) {
+    $("notice").textContent = err.message;
+    $("notice").className = "bad";
+  }
+  button.disabled = false;
+};
+
+function show() {
+  const { meta, stats } = repo;
+  document.body.classList.add("loaded");
+  $("work").hidden = false;
+  $("name").textContent = meta.name;
+  $("name").href = meta.url;
+  $("desc").textContent = meta.description;
+  $("facts").replaceChildren(...[["Stars", meta.stars], ["Forks", meta.forks], ["Open issues", meta.issues],
+    ["Files read", stats.files], ["Lines", stats.lines], ["Functions and classes", stats.symbols],
+    ["File links", stats.links], ["Branch", meta.branch], ["License", meta.license], ["Last push", meta.updated]]
+    .map(([k, v]) => { const d = el("div"); d.append(el("dt", k), el("dd", v.toLocaleString())); return d; }));
+  $("languages").replaceChildren(...stats.languages.map(([, n], i) => {
+    const bar = el("i"); bar.style.flexGrow = n; bar.style.background = colors[i]; return bar;
+  }));
+  $("legend").replaceChildren(...stats.languages.map(([name, n], i) => {
+    const li = el("li", name + " " + Math.round(100 * n / stats.lines) + "%");
+    li.style.setProperty("--c", colors[i]); return li;
+  }));
+  $("central").replaceChildren(...stats.central.map(([f, n]) => el("li", f + " (imported by " + n + ")")));
+  if (!stats.central.length) $("central").append(el("li", "No imports between files were detected."));
+
+  history = [];
+  $("log").replaceChildren();
+  Object.values(nets).forEach(n => n.destroy());
+  nets = {};
+  $("fileinfo").textContent = "Select a file.";
+  $("codeinfo").textContent = "Select a function or class.";
+  const perFile = {};
+  repo.graph.symbols.forEach(s => perFile[s.file] = (perFile[s.file] || 0) + 1);
+  $("scope").replaceChildren(new Option("most connected across the repository", ""),
+    ...Object.keys(perFile).sort().map(f => new Option(f, f)));
+  tab("overview");
+  prepare(run);
+}
+
+async function prepare(mine) {
+  const kinds = ["summary", "architecture", "start"], ask = $("ask").querySelector("button");
+  ask.disabled = true;
+  kinds.forEach(k => { $(k).textContent = "Writing…"; $(k).nextElementSibling.textContent = ""; });
+  $("index").textContent = "Writing the overview…";
+  try {
+    const notes = await call("overview", { repo: repo.id });   // three models in parallel
+    if (mine !== run) return;
+    kinds.forEach(k => {
+      const n = notes[k];
+      n.error ? $(k).textContent = n.error : markdown($(k), n.text);
+      $(k).nextElementSibling.textContent = n.error ? "" : "Written by " + n.model;
+    });
+  } catch (err) { kinds.forEach(k => $(k).textContent = err.message); }
+  if (mine !== run) return;
+  $("index").textContent = "Preparing chat. This can take a few minutes…";
+  try {
+    const info = await call("index", { repo: repo.id });
+    if (mine !== run) return;
+    $("index").textContent = "Chat is ready. Search model: " + info.model;
+    ask.disabled = false;
+  } catch (err) { if (mine === run) $("index").textContent = err.message; }
+}
+
+function tab(name) {
+  document.querySelectorAll(".tab").forEach(s => s.hidden = s.id !== name);
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  if (name === "files" && !nets.files) drawFiles();
+  if (name === "code" && !nets.code) drawCode();
+}
+document.querySelector("nav").onclick = e => e.target.dataset.tab && tab(e.target.dataset.tab);
+
+function network(box, nodes, edges, onPick) {
+  if (!window.vis) { box.textContent = "The graph library did not load. Check your internet connection."; return null; }
+  const net = new vis.Network(box, { nodes, edges }, {
+    nodes: { shape: "dot", font: { face: "IBM Plex Mono", size: 13, color: "#14213d" }, scaling: { min: 8, max: 30 } },
+    edges: { arrows: { to: { enabled: true, scaleFactor: 0.6 } }, color: { color: "#8b9ab4", highlight: "#14213d" }, smooth: false },
+    physics: { solver: "forceAtlas2Based", stabilization: { iterations: 200 } },
+    interaction: { hover: true },
+  });
+  net.once("stabilizationIterationsDone", () => { net.setOptions({ physics: false }); net.fit(); });
+  net.on("click", p => p.nodes.length && onPick(p.nodes[0]));
+  return net;
+}
+
+function details(box, title, sub, groups, question) {
+  box.replaceChildren(el("h3", title), el("p", sub));
+  groups.forEach(([label, items]) => {
+    const list = el("ul");
+    (items.length ? items : ["none"]).forEach(i => list.append(el("li", i)));
+    box.append(el("h4", label), list);
+  });
+  const b = el("button", "Ask about this");
+  b.onclick = () => { $("question").value = question; tab("chat"); $("question").focus(); };
+  box.append(b);
+}
+
+function drawFiles() {
+  const { files, file_edges } = repo.graph;
+  const folders = [...new Set(files.map(f => f.id.includes("/") ? f.id.split("/")[0] : "."))];
+  const linked = new Set(file_edges.flat());
+  const degree = {};
+  file_edges.flat().forEach(f => degree[f] = (degree[f] || 0) + 1);
+  let shown = files.filter(f => linked.has(f.id));
+  if (!shown.length) shown = files;
+  shown = shown.sort((a, b) => (degree[b.id] || 0) - (degree[a.id] || 0)).slice(0, 250);
+  const ids = new Set(shown.map(f => f.id));
+  nets.files = network($("filenet"),
+    shown.map(f => ({ id: f.id, label: f.id.split("/").pop(), title: f.id, value: (degree[f.id] || 0) + 1,
+      color: colors[folders.indexOf(f.id.includes("/") ? f.id.split("/")[0] : ".") % colors.length] })),
+    file_edges.filter(([a, b]) => ids.has(a) && ids.has(b)).map(([from, to]) => ({ from, to })),
+    id => {
+      const f = files.find(x => x.id === id);
+      details($("fileinfo"), id, f.language + ", " + f.lines + " lines", [
+        ["Imports", file_edges.filter(e => e[0] === id).map(e => e[1])],
+        ["Imported by", file_edges.filter(e => e[1] === id).map(e => e[0])],
+        ["Defines", repo.graph.symbols.filter(s => s.file === id).map(s => s.name)],
+      ], "Explain the file " + id);
+    });
+}
+
+function drawCode() {
+  const { symbols, symbol_edges } = repo.graph, scope = $("scope").value;
+  const degree = {};
+  symbol_edges.forEach(([a, b]) => { degree[a] = (degree[a] || 0) + 1; degree[b] = (degree[b] || 0) + 1; });
+  let shown = symbols;
+  if (scope) {
+    const own = new Set(symbols.filter(s => s.file === scope).map(s => s.id));
+    const near = new Set(own);
+    symbol_edges.forEach(([a, b]) => { if (own.has(a)) near.add(b); if (own.has(b)) near.add(a); });
+    shown = symbols.filter(s => near.has(s.id));
+  } else shown = symbols.filter(s => degree[s.id]).sort((a, b) => degree[b.id] - degree[a.id]).slice(0, 200);
+  const ids = new Set(shown.map(s => s.id));
+  if (nets.code) { nets.code.destroy(); delete nets.code; }
+  if (!shown.length) { $("codenet").textContent = "No function or class links were found."; return; }
+  const net = network($("codenet"),
+    shown.map(s => ({ id: s.id, title: s.file,
+      label: shown.some(o => o.id !== s.id && o.name === s.name) ? s.name + "\n" + s.file.split("/").pop() : s.name, value: (degree[s.id] || 0) + 1,
+      shape: s.kind === "class" ? "diamond" : "dot",
+      color: s.file === scope || !scope ? (s.kind === "class" ? colors[1] : colors[0]) : "#a9b4c8" })),
+    symbol_edges.filter(([a, b]) => ids.has(a) && ids.has(b)).map(([from, to, kind]) =>
+      ({ from, to, dashes: kind === "inherits", color: kind === "contains" ? "#cbd3e0" : undefined })),
+    id => {
+      const s = symbols[id], name = i => symbols[i].name + " (" + symbols[i].file + ")";
+      details($("codeinfo"), s.name, s.kind + " in " + s.file + ", lines " + s.start + "-" + s.end, [
+        ["Calls or inherits", symbol_edges.filter(e => e[0] === id && e[2] !== "contains").map(e => name(e[1]))],
+        ["Used by", symbol_edges.filter(e => e[1] === id && e[2] !== "contains").map(e => name(e[0]))],
+      ], "Explain " + s.name + " in " + s.file);
+    });
+  if (net) nets.code = net;
+}
+$("scope").onchange = drawCode;
+
+$("ideas").onclick = e => {
+  if (e.target.tagName !== "BUTTON") return;
+  $("question").value = e.target.textContent;
+  if (!$("ask").querySelector("button").disabled) $("ask").requestSubmit();
+};
+$("question").onkeydown = e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    if (!$("ask").querySelector("button").disabled) $("ask").requestSubmit();
+  }
+};
+
+$("ask").onsubmit = async e => {
+  e.preventDefault();
+  const question = $("question").value.trim(), button = e.target.querySelector("button"), mine = run;
+  if (!question) return;
+  const answer = el("div", "Searching the code…", "md");
+  const reply = el("div", undefined, "reply");
+  reply.append(answer);
+  $("log").append(el("p", question, "me"), reply);
+  $("question").value = "";
+  button.disabled = true;
+  try {
+    const res = await call("chat", { repo: repo.id, question, model: $("model").value, history });
+    if (mine !== run) return;
+    markdown(answer, res.answer);
+    const d = el("details");
+    d.append(el("summary", "Answered by " + res.model + " using " + res.sources.length + " code pieces (" + res.intent + " question)"));
+    res.sources.forEach(s => {
+      const a = el("a", s.file + ", lines " + s.start + "-" + s.end);
+      a.href = repo.meta.url + "/blob/" + repo.meta.branch + "/" + s.file.split("/").map(encodeURIComponent).join("/") + "#L" + s.start + "-L" + s.end;
+      a.target = "_blank"; a.rel = "noopener";
+      d.append(a);
+    });
+    reply.append(d);
+    history = [...history, { role: "user", content: question }, { role: "assistant", content: res.answer }].slice(-6);
+  } catch (err) { if (mine === run) { answer.textContent = err.message; answer.className = "md bad"; } }
+  if (mine === run) button.disabled = false;
+};
+
+call("models").then(list => {
+  $("model").replaceChildren(...list.map(m => new Option(m.label, m.id)));
+  if (!list.length) { $("notice").textContent = "The site owner has not added a model key yet, so only the graphs will work."; $("notice").className = "bad"; }
+});
+</script>
+</body>
+</html>

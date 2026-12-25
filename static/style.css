@@ -1,0 +1,92 @@
+:root {
+  --paper: #eef1f5; --sheet: #fff; --ink: #14213d; --soft: #52607a;
+  --rule: #c9d1de; --blue: #2448e0; --mark: #ffd166; --bad: #b42318;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.55 "IBM Plex Sans", system-ui, sans-serif; }
+h1, h2, h3, .brand { font-family: "Bricolage Grotesque", system-ui, sans-serif; line-height: 1.15; }
+a { color: var(--blue); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1.5px solid var(--ink); background: var(--sheet); padding: 8px 14px; border-radius: 4px; }
+button:hover:not(:disabled) { background: var(--mark); }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+input, select, textarea { background: var(--sheet); border: 1.5px solid var(--rule); border-radius: 4px; padding: 8px 10px; max-width: 100%; }
+
+/* The first screen is a drafting sheet with the link box in the middle of it. */
+header {
+  min-height: 640px; padding: 20px 24px;
+  background: linear-gradient(var(--rule) 1px, transparent 1px) 0 0 / 100% 32px,
+              linear-gradient(90deg, var(--rule) 1px, transparent 1px) 0 0 / 32px 100%, var(--paper);
+}
+.brand { font-weight: 700; font-size: 20px; color: var(--ink); text-decoration: none; background: var(--paper); padding: 4px 8px; }
+#load { max-width: 760px; margin: 120px auto 0; background: var(--sheet); border: 1.5px solid var(--ink); padding: 32px; box-shadow: 10px 10px 0 var(--ink); }
+h1 { font-size: clamp(30px, 5vw, 50px); margin: 0 0 24px; letter-spacing: -.02em; }
+.field { display: flex; gap: 8px; }
+.field input { flex: 1; min-width: 0; border-color: var(--ink); padding: 12px; }
+.field button { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+.field button:hover:not(:disabled) { background: var(--ink); }
+#notice { margin: 12px 0 0; color: var(--soft); }
+.bad, #notice.bad { color: var(--bad); }
+
+.loaded header { min-height: 0; display: flex; gap: 20px; align-items: center; border-bottom: 1.5px solid var(--ink); padding: 12px 24px; }
+.loaded #load { flex: 1; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; max-width: 700px; }
+.loaded h1 { display: none; }
+.loaded #notice { margin: 4px 0 0; font-size: 13px; background: var(--paper); display: inline-block; }
+
+main { max-width: 1240px; margin: 0 auto; padding: 24px; }
+h2 { font-size: 34px; margin: 0; overflow-wrap: anywhere; }
+h2 a { color: inherit; text-decoration: none; }
+#desc { color: var(--soft); max-width: 70ch; margin: 6px 0 16px; }
+#facts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; }
+dt { font-size: 13px; color: var(--soft); }
+dd { margin: 0; font-weight: 600; font-size: 18px; }
+
+nav { display: flex; flex-wrap: wrap; align-items: end; gap: 2px; border-bottom: 1.5px solid var(--ink); margin: 24px 0 20px; }
+nav button { border: 1.5px solid transparent; border-bottom: 0; background: none; border-radius: 4px 4px 0 0; }
+nav button[aria-selected="true"] { background: var(--ink); color: #fff; }
+nav button[aria-selected="true"]:hover { background: var(--ink); }
+#index { margin-left: auto; padding: 8px 0; font-size: 13px; color: var(--soft); }
+
+#languages { display: flex; height: 14px; }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; padding: 0; }
+#legend li::before { content: ""; display: inline-block; width: 10px; height: 10px; background: var(--c); margin-right: 6px; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 0 40px; }
+article { border-top: 1.5px solid var(--ink); padding: 4px 0 24px; min-width: 0; }
+article small { color: var(--soft); }
+#central li { font-family: "IBM Plex Mono", monospace; font-size: 13px; overflow-wrap: anywhere; }
+.md { overflow-wrap: anywhere; }
+.md pre { overflow-x: auto; background: var(--ink); color: #f1f4fa; padding: 12px; border-radius: 4px; }
+.md code { font-family: "IBM Plex Mono", monospace; font-size: .92em; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.md td, .md th { border: 1px solid var(--rule); padding: 4px 8px; }
+
+.hint { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin-top: 0; color: var(--soft); }
+.key i { display: inline-block; width: 24px; border-top: 2px solid #8b9ab4; vertical-align: middle; }
+.key.dashed i { border-top-style: dashed; }
+.key.faint i { border-color: #cbd3e0; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 300px; border: 1.5px solid var(--ink); background: var(--sheet); }
+.net { height: 560px; }
+aside { border-left: 1.5px solid var(--ink); padding: 14px; height: 560px; overflow: auto; overflow-wrap: anywhere; }
+aside h3 { margin: 0; }
+aside h4 { margin: 14px 0 4px; }
+aside ul { margin: 0 0 12px; padding-left: 16px; font: 12.5px/1.6 "IBM Plex Mono", monospace; }
+
+#chat { max-width: 860px; margin: 0 auto; }
+.me { margin: 24px 0 8px auto; width: fit-content; max-width: 80%; background: var(--mark); padding: 8px 14px; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reply { background: var(--sheet); border: 1.5px solid var(--rule); border-radius: 4px; padding: 4px 18px 12px; min-width: 0; }
+details { font-size: 13px; color: var(--soft); }
+details a { display: block; font-family: "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+#ideas { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 10px; }
+#ask { display: flex; gap: 8px; align-items: stretch; }
+#ask textarea { flex: 1; min-width: 0; resize: vertical; border-color: var(--ink); }
+
+@media (max-width: 760px) {
+  main, header { padding-left: 14px; padding-right: 14px; }
+  #load { padding: 20px; box-shadow: 6px 6px 0 var(--ink); }
+  .field, .loaded header { flex-direction: column; align-items: stretch; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+  aside { border-left: 0; border-top: 1.5px solid var(--ink); height: 320px; }
+  #index { margin-left: 0; width: 100%; }
+}
