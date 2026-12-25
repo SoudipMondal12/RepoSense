@@ -1,0 +1,9 @@
+streamlit
+langgraph
+requests
+openai
+chromadb
+huggingface_hub
+fastembed
+rank-bm25
+pysqlite3-binary; sys_platform == "linux"
